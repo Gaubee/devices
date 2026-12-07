@@ -103,3 +103,8 @@ curl --noproxy '*' -k 'https://<IP>:8081/?key=<KEY>' -o /dev/null -w '%{http_cod
 
 注意 headless Chrome 缺少 `VideoDecoder`，用它截图只会得到
 "WebCodecs unavailable in this browser" 的黑屏，不能用来验收。
+
+验收通过的形态（有头 Chrome 经 `https://192.168.31.162:8081` 渲染本机屏幕，
+画面里的递归镜像即证明帧在实时流动）：
+
+![局域网直连在浏览器中渲染真实屏幕](images/lan-live.png)
