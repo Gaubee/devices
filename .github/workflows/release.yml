@@ -35,8 +35,20 @@ jobs:
       - run: pnpm bundle
       # 必须在发布前验证「装成包之后还能跑」
       - run: bash scripts/test-package.sh
+      # 防回归：npm publish 的裸参数会被当成「registry 上的包名」而不是目录，
+      # 曾因此尝试 PUT /release 而报 404。发布前把实际包名/版本打出来并断言。
+      - name: Verify bundle identity
+        run: |
+          node -e '
+            const p = require("./release/package.json");
+            console.log("bundle =", p.name + "@" + p.version);
+            if (p.name !== "@jixo/devices") {
+              console.error("unexpected bundle name:", p.name);
+              process.exit(1);
+            }
+          '
       - name: Publish @jixo/devices
-        run: npm publish release --access public --provenance
+        run: npm publish ./release --access public --provenance
 
   image:
     runs-on: ubuntu-latest
