@@ -28,7 +28,8 @@ ${bold('命令')}
   up [-d] [--port 8080]                            启动 screen-relay 并连接 relay（默认前台）
   down                                             停止后台 agent 与 screen-relay
   status [--json]                                  查看注册/在线/会话状态
-  lan [--port 8080] [--proxy-port 8081] [--json]   局域网直连（无需 relay、无需证书）
+  lan [--port 8080] [--proxy-port 8081] [--no-tls] [--json]
+                                                   局域网直连（自签 https，无需 relay）
   doctor [--json] [--open]                         自检：依赖、权限、连通性
   service install|uninstall|status                 开机自启 / 后台常驻
   logs [-n 50]                                     查看后台日志
@@ -210,7 +211,10 @@ async function cmdLan(flags: Parsed['flags']): Promise<number> {
   const port = numberFlag(flags, 'port', 8080);
   const proxyPort = numberFlag(flags, 'proxy-port', port + 1);
   const bind = typeof flags.bind === 'string' ? flags.bind : '0.0.0.0';
-  await runLan({ port, proxyPort, bind, json: flags.json === true, log }, log);
+  // 默认开 TLS：屏幕解码依赖 WebCodecs，明文 http 的局域网 IP 不是安全上下文，
+  // viewer 会直接报 WebCodecs unavailable。--no-tls 只留给明确知道后果的场景（如本机反代）。
+  const tls = flags['no-tls'] !== true;
+  await runLan({ port, proxyPort, bind, tls, json: flags.json === true, log }, log);
   return 0;
 }
 

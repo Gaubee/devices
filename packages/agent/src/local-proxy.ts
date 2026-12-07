@@ -1,4 +1,5 @@
 import net from 'node:net';
+import tls from 'node:tls';
 import { BRAND } from '@gaubee/devices-shared';
 import type { Logger } from './log.js';
 import { rewriteRequestHead } from './rewrite.js';
@@ -10,6 +11,12 @@ export interface LocalProxyOptions {
   getEngineToken: () => string | null;
   /** 局域网访问密钥：通过 ?key= 换取 cookie。 */
   key: string;
+  /**
+   * TLS 证书。屏幕解码依赖 WebCodecs，而 WebCodecs 只在安全上下文可用，
+   * 所以局域网 IP 上的 viewer 必须走 https；纯 http 下 VideoDecoder 不存在，
+   * viewer 会在建连前就放弃。
+   */
+  tls?: { key: string; cert: string };
   log: Logger;
 }
 
@@ -59,7 +66,7 @@ function redirectWithCookie(key: string): Buffer {
  */
 export function startLocalProxy(options: LocalProxyOptions): net.Server {
   const { log } = options;
-  const server = net.createServer((client) => {
+  const handleConnection = (client: net.Socket) => {
     let head = Buffer.alloc(0);
     const onData = (chunk: Buffer) => {
       head = Buffer.concat([head, chunk]);
@@ -70,7 +77,11 @@ export function startLocalProxy(options: LocalProxyOptions): net.Server {
       }
       client.off('data', onData);
       const headText = head.subarray(0, end).toString('latin1');
-      const rest = head.subarray(end);
+      // end 指向 \r\n\r\n 的起点，跳过后才是真正的 body 载荷。
+      // 若把终止符留在 rest 里，rewriteRequestHead 又补一个 \r\n\r\n，
+      // WebSocket 客户端会在握手后多收到 4 字节垃圾帧头（0d 0a 0d 0a），
+      // 引擎判为 frag ctl 直接 1002 关闭。
+      const rest = head.subarray(end + 4);
       const [requestLine = ''] = headText.split('\r\n');
       const [method = 'GET', target = '/'] = requestLine.split(' ');
 
@@ -108,7 +119,10 @@ export function startLocalProxy(options: LocalProxyOptions): net.Server {
     };
     client.on('data', onData);
     client.on('error', () => {});
-  });
+  };
+  const server = options.tls
+    ? tls.createServer({ key: options.tls.key, cert: options.tls.cert }, handleConnection)
+    : net.createServer(handleConnection);
   server.on('error', (error) => log.error(`局域网代理启动失败: ${error.message}`));
   server.listen(options.listenPort, options.listenHost);
   return server;
