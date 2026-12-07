@@ -141,17 +141,20 @@ devices status             # 注册信息、后台进程、engine 会话、relay
 engine 只认回环 Host，所以「`--bind 0.0.0.0` 直接给别的机器访问」会 403；而 engine 的 `--public` 只接受 https origin，http 直连同样过不了校验。`devices lan` 的做法是：engine 继续只绑回环，另起一个局域网代理（默认 `--port + 1`），用 `?key=` 换 cookie 后改写 Host、删除 Origin 并注入 token。
 
 ```bash
-devices lan                                  # engine :8080（仅回环），代理 :8081，监听 0.0.0.0
+devices lan                                  # engine :8080（仅回环），代理 :8081 走 https，监听 0.0.0.0
 devices lan --port 8080 --proxy-port 8081 --bind 0.0.0.0
 devices lan --json                           # 输出 urls / key / engine token，勿外传
+devices lan --no-tls                         # 自备 TLS 反代时才用；直接访问将无法解码画面
 ```
 
-访问 `http://192.168.1.23:8081/?key=<key>`（首次带 key，换取 24 小时 `gd_lan` cookie），或 `http://<hostname>.local:8081/?key=<key>`。key 保存在 state 目录 `lan.key`（0600）。
+访问 `https://192.168.1.23:8081/?key=<key>`（首次带 key，换取 24 小时 `gd_lan` cookie），或 `https://<hostname>.local:8081/?key=<key>`。key 保存在 state 目录 `lan.key`（0600）。
+
+**必须是 https。** viewer 用 WebCodecs 解码画面，而 `VideoDecoder` 只在安全上下文存在；局域网 IP 上的明文 `http://` 不是安全上下文，页面会在连 WebSocket 之前就报 `WebCodecs unavailable`。首次打开会提示证书不受信任，选择「高级 → 继续前往」即可（证书自签，同样满足安全上下文）。证书由 `devices lan` 自动生成在 state 目录 `lan-tls/`，SAN 覆盖当前所有 IPv4 与 mDNS 主机名，地址变化后自动重签。
 
 | 方案 | 前提 | 访问方式 | 鉴权 | 说明 |
 | --- | --- | --- | --- | --- |
-| `devices lan` | 同网段、代理端口可达 | `http://<lan-ip>:8081/?key=...` | 24 小时 cookie | 明文 HTTP，无需证书；只应在可信网段使用 |
-| SSH 隧道 | 能 SSH 到设备 | `ssh -N -L 8080:127.0.0.1:8080 user@host`，浏览器开 `http://127.0.0.1:8080` | engine 自身 token（`screen-relay status --json` 的 `tokenFile`） | 不额外起进程，但需自行携带 token；适合临时调试 |
+| `devices lan` | 同网段、代理端口可达 | `https://<lan-ip>:8081/?key=...` | 24 小时 cookie | 自签 https；首次需点过证书警告 |
+| SSH 隧道 | 能 SSH 到设备 | `ssh -N -L 8080:127.0.0.1:8080 user@host`，浏览器开 `http://127.0.0.1:8080` | engine 自身 token（`screen-relay status --json` 的 `tokenFile`） | 回环地址本身是安全上下文，故 http 可用；不额外起进程，适合临时调试 |
 
 ## macOS 权限
 
