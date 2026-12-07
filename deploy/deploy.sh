@@ -47,8 +47,9 @@ ssh "$SERVER" "set -e
   [ -f $VIEWER_DIR/server_names.conf ] || printf 'server_name __no_devices__.gaubee.com;\n' > $VIEWER_DIR/server_names.conf
   install -m 644 $REMOTE_DIR/deploy/scripts/devices-nginx-sync.service /etc/systemd/system/devices-nginx-sync.service
   systemctl daemon-reload
-  systemctl enable devices-nginx-sync.service >/dev/null 2>&1 || true
-  systemctl restart devices-nginx-sync.service"
+  # 不要用 `|| true` 吞掉失败：这个服务一旦没起来，viewer 子域会回落到
+  # *.gaubee.com 通配站点，表现为 /__auth 404、控制台打不开，且很难定位。
+  systemctl enable --now devices-nginx-sync.service"
 
 echo "==> 安装 nginx vhost 并校验"
 scp -q "$REPO_ROOT/deploy/nginx/devices.gaubee.com.conf" "$SERVER:/etc/edge/conf.d/devices.gaubee.com.conf"
@@ -68,5 +69,8 @@ ssh "$SERVER" 'for i in $(seq 1 30); do grep -qv "__no_devices__" /etc/edge/conf
 echo "==> 健康检查"
 sleep 1
 curl -fsS -m 10 https://devices.gaubee.com/api/health && echo
-ssh "$SERVER" "systemctl is-active devices-nginx-sync.service; cat $VIEWER_DIR/server_names.conf" || true
+# 同步服务必须真的在跑，否则 viewer 子域会静默回落到 *.gaubee.com 通配站点。
+ssh "$SERVER" "systemctl is-active --quiet devices-nginx-sync.service" \
+  || { echo "错误：devices-nginx-sync 未运行，viewer 子域会回落到通配站点，请 systemctl status 排查" >&2; exit 1; }
+ssh "$SERVER" "cat $VIEWER_DIR/server_names.conf"
 echo "完成：https://devices.gaubee.com"

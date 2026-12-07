@@ -151,3 +151,21 @@ dig +short devices.gaubee.com
 5. `docker exec edge nginx -T | sed -n '/devices-viewers/,+3p'`：确认生效的 include 与实际同步目录一致。
 
 修复：新设备注册后最多等 10 秒；仍不生效则重启同步服务。不要把正则 `server_name` 加回 vhost——通配会先命中。
+
+实际踩到过的一个坑（2026-12，devices 首次上线切换）：`devices-nginx-sync.service` 处于
+`disabled` + `inactive`（不只是没运行，是根本没设开机自启，机器重启后就再没起来）。
+此时有两条极具误导性的现象：
+
+- `curl https://<slug>.gaubee.com/` 返回 **200** —— 那是主站首页，不是 viewer，别把 200 当路由正确；
+- 真正暴露问题的是 `https://<slug>.gaubee.com/__auth?t=...`，它落到主站 404「路径 /__auth 不存在或已失效」。
+
+判定与修复：
+
+```bash
+systemctl is-enabled devices-nginx-sync   # disabled 说明重启后不会自动拉起
+systemctl is-active  devices-nginx-sync   # inactive 说明当前也没跑
+systemctl enable --now devices-nginx-sync.service
+```
+
+`deploy/deploy.sh` 已改为 `systemctl enable --now` 且收尾阶段对服务做硬断言，
+避免这个失败再被 `|| true` 静默吞掉。
