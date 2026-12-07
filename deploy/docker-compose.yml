@@ -1,0 +1,28 @@
+# 部署在服务器 /opt/devices/
+# 镜像由 deploy.sh 在本地组装运行时目录后、在服务器上 docker build 得到（无需在构建期联网装依赖）。
+services:
+  relay:
+    image: gaubee-devices-relay:latest
+    container_name: devices-relay
+    restart: unless-stopped
+    ports:
+      # 只绑回环：TLS 与 Host 路由由宿主机 edge nginx 负责
+      - "127.0.0.1:18080:18080"
+    volumes:
+      - ../data:/data
+    environment:
+      APP_ORIGIN: ${APP_ORIGIN:-https://devices.gaubee.com}
+      VIEWER_DOMAIN: ${VIEWER_DOMAIN:-gaubee.com}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?必须在 .env 里设置 ADMIN_PASSWORD}
+      COOKIE_SECRET: ${COOKIE_SECRET:-}
+      # relay 把 viewer 的精确 server_name 写到这里，宿主机 devices-nginx-sync 服务同步给 nginx
+      NGINX_SERVER_NAMES: /data/nginx/server_names.conf
+      # 容器内 HEALTHCHECK 用 127.0.0.1 探活，需把它也视为控制面 Host
+      EXTRA_APP_HOSTS: ${EXTRA_APP_HOSTS:-127.0.0.1}
+      PORT: "18080"
+      DATA_DIR: /data
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
